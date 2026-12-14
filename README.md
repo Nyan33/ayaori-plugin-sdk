@@ -59,6 +59,38 @@ Get-FileHash take.wav,repeat.wav
 
 Pins above come from **your own local build**. A scan reads only metadata; a probe or render explicitly loads the selected binaries. Choose new output names: the host refuses an existing WAV or preset. The pair stores initial controls, not transport position, voices or later automation; pass timed edits again when repeating a performance. A pair never chooses an executable. A plugin that declines MIDI receives no example notes.
 
+## Keep one sound with its package
+
+With the same local build and variables as above, choose **new** filenames.
+On Windows use a writable local drive other than C:. No files or folders
+are created by `paths`, and the listed paths are not a write test.
+
+~~~sh
+"$H" paths "$S"
+"$H" render "$S" "$A" "$F" "$B" bright.wav --set source 1002 0.9 --save-preset source Bright.aypreset
+"$H" render "$S" "$A" "$F" "$B" recall.wav --load-preset source Bright.aypreset
+~~~
+
+~~~powershell
+& $H paths $F
+& $H render $S $A $F $B soft.wav --set insert 3002 0.6 --save-preset insert Soft.aypreset
+& $H render $S $A $F $B recall.wav --load-preset insert Soft.aypreset
+~~~
+
+For instance, this gives you `Reed.ayplug` and
+`Reed.ayplug.data/org.ayaori.reed/Presets/Bright.aypreset` beside each
+other. Move both folders together. Only the chosen module's initial
+settings go into its file. You may load one named preset for each module
+in the same render. Use `--project` and `--bank` for any existing media
+the settings require. To store *both* sounds and their bank references,
+keep using `--save` and `--load` with `.aypair`.
+
+Supply a single `.aypreset` filename, not a path. Existing presets are
+never replaced, uploaded or migrated. The host prints the file it opened
+or created. If a folder is read-only, on C: or linked, move the installation
+to writable local storage. There is no AppData fallback.
+See [host-side storage](CONTRACT.md#portable-user-data-host-only).
+
 ## Write a module
 
 Copy [examples](examples/) somewhere outside this checkout. See the [authoring guide](examples/README.md) and [ABI contract](CONTRACT.md). The installed kit includes plain C headers, a relocatable CMake config and the CLI. The reference host and catalog implementations are in this source directory.

@@ -42,3 +42,42 @@ save(instance, NULL, 0) reports 1–131072 bytes. Return zero for insufficient c
 One optional immutable bank per instance is separate from small state. Use a single-owner project directory on a local filesystem. Import a regular selected file on the dedicated worker. It computes SHA-256, verifies a staged copy and publishes media/<64-lowercase-hex>.bin. The per-bank ceiling is 384 MiB, default project import quota 1 GiB, maximum 4096 files, up to four waiting jobs. Quotas are ceilings, **not** preallocations or promises that a phone can hold a maximum bank. Choose lower limits for limited devices. Files may be shared by digest. No external path is copied into state; a newly opened bank must match the key.
 
 The host hands bind a read-only AyMediaV2. Copy the digest and retain only the data span: the struct pointer itself is call-scoped. Validate format, lengths, regions, PCM and matching state digest in the module. The host owns the data until the next successful bind or instance destruction. A null bank means detach. To reopen: prepare a new inactive instance on a worker, resolve and bind the bank, then load the recorded patch. On failure retain the previous active instance. Any future live graph integration must hand off a complete instance at a block boundary and reclaim the old instance on a worker. The offline example makes no concurrent graph swaps.
+
+## Portable user data (host only)
+
+The optional C++20 [plugin_data.hpp](include/ayaori/plugin_data.hpp) helper
+is independent of the C ABI. An installed host target linked to
+`Ayaori::SDK` can include `<plugin_data.hpp>`. Do not call it from an
+audio callback. The plug-in does not get a path, extra callback or any
+new permission. Existing ABI 1 and ABI 2 layouts and state limits stand.
+
+- Resolve `ayaori::portable::Location::external(package, id)` only from
+  verified host metadata. `directory(Kind::Presets)` yields
+  `<package>.data/<id>/Presets/`, a sibling of the entire package.
+  For built-ins, `Location::builtin(appDir, id)` derives
+  `<appDir>/Ayaori.data/Plugins/<id>/Presets/`. Each separately installed
+  copy gets its own location. Neither lookup nor scan creates a directory.
+- `Kind::Files` reserves a parallel `Files/` for **explicit**, bounded
+  single-file helper exports. It does not collect dependencies, migrate
+  banks or create side effects on playback. A GUI host may offer an
+  explicit parent via `at()`, retaining the same package and ID layout.
+  Never derive a path from the contents of a preset.
+- On a control thread, `saveNew(kind, filename, bytes)` stages one complete
+  non-empty blob in the same directory and commits it without replacing
+  an existing file. Use trusted local storage. Unsafe names, linked
+  directories, drive-relative or UNC paths, and Windows C: are rejected.
+  Errors are explicit; no alternative destination is silently selected.
+  The generic helper ceiling is 512 MiB, **not** a change to the ABI:
+  a state blob is still limited to `AY_MAX_STATE` (128 KiB). Keep each
+  format's own lower limits and validation. This is not a filesystem sandbox.
+- The example CLI's `--save-preset` writes only opaque state bytes after
+  static edits and before timed events, publishing after processing.
+  It does not embed an executable path, bank data, hardware authorizations
+  or a new format wrapper. The module must validate its own schema, version
+  and bank identity. Supply bank bindings separately before restoring.
+  The host can load at most one preset per module and save one at a time.
+  Pair and single-module recall cannot be mixed in one command, nor can
+  both forms of save. WAV and preset publication are separate operations.
+- `ayplug paths` is metadata-only. It does not grant consent to load or
+  verify module code. Rendering still requires an independent pin per
+  trusted package. No per-plugin storage is written without a save request.
