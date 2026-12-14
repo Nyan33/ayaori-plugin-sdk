@@ -2,3 +2,6 @@
 /CMakeFiles/
 /CMakeCache.txt
 *.user
+
+# Local user presets and auxiliary data
+*.ayplug.data/

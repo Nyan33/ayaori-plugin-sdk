@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "media.hpp"
 #include "preset.hpp"
+#include "include/ayaori/plugin_data.hpp"
 #include "sequence.hpp"
 #include "reference/wav.hpp"
+#include <array>
 #include <charconv>
 #include <cstdlib>
 #include <iostream>
@@ -10,20 +12,29 @@
 namespace {
 using namespace ayaori::sdk;
 using ay::check;
+using ayaori::portable::Location;
+using ayaori::portable::Kind;
+using ayaori::portable::detail::utf8;
 constexpr uint32_t rate=48000,step=6000,duration=32*step+rate/4;
 constexpr auto usage=R"(ayplug list <absolute-directory>
+ayplug paths <absolute-package>
 ayplug probe <absolute-package> <trusted-sha256>
 ayplug import <absolute-project> <absolute-bank-file>
 ayplug render <absolute-instrument> <pin> <absolute-effect> <pin> <new.wav>
   [--project <absolute-project>] [--bank source|insert <key>]
   [--load <patch>] [--save <new-patch>]
+  [--load-preset source|insert <name.aypreset>]
+  [--save-preset source|insert <new-name.aypreset>]
   [--set source|insert <parameter-id> <value>]
   [--at <sample> source|insert <parameter-id> <value>]
-Use trusted, immutable local builds only. list reads metadata, not code.
+Use trusted, immutable local builds only. list and paths read metadata, not code.
+Per-module presets are bare .aypreset filenames beside each package, not project paths.
 )";
 struct Event {bool insert;uint32_t id;float value;};
 struct Options {
-    fs::path project,load,save;
+    fs::path project,load,save,saveName;
+    std::array<fs::path,2> loadNames;
+    bool saveInsert=false;
     std::string source_key,insert_key;
     std::vector<Event> values;
     Events source,insert;
@@ -48,6 +59,19 @@ Options options(int argc,char** argv) {
         std::string_view flag=next();
         if(flag=="--load")out.load=next();
         else if(flag=="--save")out.save=next();
+        else if(flag=="--save-preset" || flag=="--load-preset") {
+            const bool effect=insert();
+            const fs::path name(next());
+            check(name==name.filename() && name.extension()==".aypreset",
+                  "choose a single .aypreset filename without a directory");
+            if(flag=="--load-preset"){
+                check(out.loadNames[effect].empty(),"choose only one preset per module");
+                out.loadNames[effect]=name;
+            }else{
+                check(out.saveName.empty(),"save one module at a time");
+                out.saveName=name;out.saveInsert=effect;
+            }
+        }
         else if(flag=="--project")out.project=next();
         else if(flag=="--bank"){auto& key=insert()?out.insert_key:out.source_key;key=next();}
         else if(flag=="--set" || flag=="--at"){
@@ -60,6 +84,9 @@ Options options(int argc,char** argv) {
     }
     check(out.load.empty() || (out.source_key.empty() && out.insert_key.empty()),
           "a saved patch already declares its bank keys");
+    check(out.load.empty() || (out.loadNames[0].empty() && out.loadNames[1].empty()),
+          "choose either pair recall or individual presets");
+    check(out.save.empty() || out.saveName.empty(),"save either the pair or one module");
     return out;
 }
 void fresh(const fs::path& path) {
@@ -105,8 +132,28 @@ void render(int argc,char** argv) {
         if(!st.insert.bank.empty())check(fx.bind(media.open(st.insert.bank).get()),"effect rejected bank");
     }
     if(!opt.load.empty())check(synth.load(st.source.state) && fx.load(st.insert.state),"patch rejected");
+    // The host (not the plug-in or the state blob) supplies identity and location.
+    auto location=[&](bool effect){
+        return Location::external(argv[effect?4:2],effect?insert.metadata().id:source.metadata().id);
+    };
+    for(bool effect:{false,true})if(!opt.loadNames[effect].empty()){
+        const auto place=location(effect);
+        const auto file=place.file(Kind::Presets,opt.loadNames[effect]);
+        check(place.present(),"preset folder unavailable or unsafe");
+        const auto data=ay::readBounded(file,AY_MAX_STATE);
+        check((effect?fx:synth).load(data),"module rejected the preset");
+        std::cout<<"Loaded: "<<utf8(file)<<'\n';
+    }
     for(auto edit:opt.values)check((edit.insert?fx:synth).set(edit.id,edit.value),"invalid setting");
     if(!opt.save.empty()){st.source.state=synth.save();st.insert.state=fx.save();}
+    State preset;
+    if(!opt.saveName.empty()) {
+        auto place=location(opt.saveInsert);
+        const auto file=place.file(Kind::Presets,opt.saveName);
+        place.checkBase();
+        check(file.lexically_normal()!=fs::absolute(dest).lexically_normal(),"use distinct preset and WAV files");
+        preset=(opt.saveInsert?fx:synth).save();
+    }
     auto notes=(source.api().flags&AY_MIDI_V2)?phrase():Events{};
     notes.insert(notes.end(),opt.source.begin(),opt.source.end());
     Chain chain(synth,fx,std::move(notes),std::move(opt.insert));
@@ -114,6 +161,10 @@ void render(int argc,char** argv) {
     for(uint32_t start=0;start<duration;start+=128)
         check(chain.render(audio.data()+2*start,std::min(128u,duration-start))==AY_OK,"process failed");
     float peak=0;for(auto v:audio)peak=std::max(peak,std::abs(v));
+    if(!preset.empty()) {
+        auto path=location(opt.saveInsert).saveNew(Kind::Presets,opt.saveName,preset);
+        std::cout<<"Saved: "<<utf8(path)<<'\n';
+    }
     ay::wav(dest,audio,rate);
     if(!opt.save.empty())write_patch(opt.save,encode(st));
     std::cout<<source.api().name<<" -> "<<insert.api().name<<": "<<duration
@@ -127,6 +178,11 @@ int main(int argc,char** argv) try {
         for(const auto& item:catalog(argv[2]))
             std::cout<<reason(item.status)<<'\t'<<item.meta.id<<'\t'<<item.meta.version<<'\t'
                      <<item.meta.role<<'\t'<<item.meta.name<<'\t'<<item.meta.vendor<<'\n';
+    } else if(command=="paths" && argc==3){
+        const auto item=inspect(argv[2]);
+        check(item.status==Status::ok,"select an available ABI 2 package");
+        const auto place=Location::external(item.package,item.meta.id);
+        std::cout<<"Presets: "<<utf8(place.directory())<<"\nFiles: "<<utf8(place.directory(Kind::Files))<<'\n';
     } else if(command=="probe" && argc==4){
         Module module({argv[2],argv[3]});Instance device(module,rate);
         const auto& api=module.api();

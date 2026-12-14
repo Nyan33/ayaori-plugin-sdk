@@ -21,6 +21,7 @@ target_include_directories(ayaori_sdk INTERFACE "${h}")
 include(cmake/Plugin.cmake)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/AyaoriSDKConfigVersion.cmake"
   VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
+install(FILES "${h}/plugin_data.hpp" DESTINATION include/ayaori)
 install(FILES "${h}/ayplug.h" "${h}/ayplug_v2.h" "${h}/aycheck_v2.h" "${h}/aystate_v2.h"
         DESTINATION include/ayaori)
 install(FILES cmake/AyaoriSDKConfig.cmake cmake/Plugin.cmake cmake/PackV2.cmake
@@ -75,6 +76,11 @@ add_executable(ayplug main.cpp)
 target_link_libraries(ayplug PRIVATE ayaori_host)
 install(TARGETS ayplug RUNTIME DESTINATION bin)
 if(BUILD_TESTING AND AY_BUILD_EXAMPLES)
+  add_test(NAME sdk_portable COMMAND "${CMAKE_COMMAND}"
+    "-Dexe=$<TARGET_FILE:ayplug>"
+    "-Dsynth=$<TARGET_GENEX_EVAL:Reed,$<TARGET_PROPERTY:Reed,AYAORI_PACKAGE>>"
+    "-Dfx=$<TARGET_GENEX_EVAL:Trim,$<TARGET_PROPERTY:Trim,AYAORI_PACKAGE>>"
+    "-Dscratch=${CMAKE_CURRENT_BINARY_DIR}/scratch" -P "${CMAKE_CURRENT_SOURCE_DIR}/tests/portable.cmake")
   add_test(NAME sdk_cli COMMAND "${CMAKE_COMMAND}"
     "-Dexe=$<TARGET_FILE:ayplug>"
     "-Dsynth=$<TARGET_GENEX_EVAL:Reed,$<TARGET_PROPERTY:Reed,AYAORI_PACKAGE>>"
