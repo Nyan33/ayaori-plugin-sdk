@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "ayplug_v2.h"
+#include "ayeditor.h"
 #include <stddef.h>
 #include <float.h>
 #ifdef __cplusplus
@@ -24,4 +25,11 @@ CHECK(sizeof(AyPluginV2)==144 && offsetof(AyPluginV2,id)==32);
 CHECK(offsetof(AyPluginV2,parameters)==64 && offsetof(AyPluginV2,create)==72);
 CHECK(offsetof(AyPluginV2,process)==96 && offsetof(AyPluginV2,bind)==136);
 CHECK(AY_MAX_STATE==131072 && AY_MAX_MEDIA_V2==402653184);
+CHECK(AY_EDITOR_ABI_V1==1 && AY_METER_MAX_V1==256);
+CHECK(AY_EDIT_BEGIN==1 && AY_EDIT_SET==2 && AY_EDIT_END==3 && AY_EDIT_CANCEL==4);
+CHECK(sizeof(AyKeysV1)==16 && offsetof(AyKeysV1,first)==8);
+CHECK(sizeof(AyTelemetryV1)==32 && offsetof(AyTelemetryV1,capture)==24);
+CHECK(sizeof(AyEditorHostV1)==64 && offsetof(AyEditorHostV1,read)==16);
+CHECK(offsetof(AyEditorHostV1,asset)==48 && offsetof(AyEditorHostV1,reserved)==60);
+CHECK(sizeof(AyEditorV1)==64 && offsetof(AyEditorV1,create)==24 && offsetof(AyEditorV1,destroy)==56);
 #undef CHECK

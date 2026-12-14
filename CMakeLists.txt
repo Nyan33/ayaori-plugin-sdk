@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 cmake_minimum_required(VERSION 3.20)
-project(AyaoriSDK VERSION 2.0.0 LANGUAGES C CXX)
+project(AyaoriSDK VERSION 2.1.0 LANGUAGES C CXX)
 include(CMakePackageConfigHelpers)
 include(CTest)
 set(CMAKE_C_STANDARD 11)
@@ -21,7 +21,7 @@ target_include_directories(ayaori_sdk INTERFACE "${h}")
 include(cmake/Plugin.cmake)
 write_basic_package_version_file("${CMAKE_CURRENT_BINARY_DIR}/AyaoriSDKConfigVersion.cmake"
   VERSION "${PROJECT_VERSION}" COMPATIBILITY SameMajorVersion)
-install(FILES "${h}/plugin_data.hpp" DESTINATION include/ayaori)
+install(FILES "${h}/ayeditor.h" "${h}/plugin_data.hpp" DESTINATION include/ayaori)
 install(FILES "${h}/ayplug.h" "${h}/ayplug_v2.h" "${h}/aycheck_v2.h" "${h}/aystate_v2.h"
         DESTINATION include/ayaori)
 install(FILES cmake/AyaoriSDKConfig.cmake cmake/Plugin.cmake cmake/PackV2.cmake
@@ -40,6 +40,10 @@ endif()
 option(AY_BUILD_EXAMPLES "Build the trusted source examples" ON)
 if(AY_BUILD_EXAMPLES)
   add_subdirectory(examples)
+  add_subdirectory(examples/editor)
+  if(BUILD_TESTING)
+    add_test(NAME sdk_editor_contract COMMAND editor_contract)
+  endif()
 endif()
 install(DIRECTORY examples DESTINATION share/AyaoriSDK FILES_MATCHING PATTERN "*.c" PATTERN "*.cpp" PATTERN "CMakeLists.txt" PATTERN "README.md")
 
@@ -76,6 +80,13 @@ add_executable(ayplug main.cpp)
 target_link_libraries(ayplug PRIVATE ayaori_host)
 install(TARGETS ayplug RUNTIME DESTINATION bin)
 if(BUILD_TESTING AND AY_BUILD_EXAMPLES)
+  add_executable(extensions_test tests/extensions.cpp)
+  target_link_libraries(extensions_test PRIVATE ayaori_host)
+  add_dependencies(extensions_test ToneLamp_bundle Trim_bundle Bank_bundle)
+  add_test(NAME sdk_extensions COMMAND extensions_test
+    "$<TARGET_GENEX_EVAL:ToneLamp,$<TARGET_PROPERTY:ToneLamp,AYAORI_PACKAGE>>"
+    "$<TARGET_GENEX_EVAL:Trim,$<TARGET_PROPERTY:Trim,AYAORI_PACKAGE>>"
+    "$<TARGET_GENEX_EVAL:Bank,$<TARGET_PROPERTY:Bank,AYAORI_PACKAGE>>")
   add_test(NAME sdk_portable COMMAND "${CMAKE_COMMAND}"
     "-Dexe=$<TARGET_FILE:ayplug>"
     "-Dsynth=$<TARGET_GENEX_EVAL:Reed,$<TARGET_PROPERTY:Reed,AYAORI_PACKAGE>>"

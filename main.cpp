@@ -188,6 +188,12 @@ int main(int argc,char** argv) try {
         const auto& api=module.api();
         std::cout<<api.id<<" "<<api.version<<" "<<api.inputs<<" -> "<<api.outputs
                  <<" media="<<bool(api.flags&AY_MEDIA_V2)<<" MIDI="<<bool(api.flags&AY_MIDI_V2)<<'\n';
+        // Capabilities of this approved processor only. Never open an editor
+        // or read its asset for a probe, scan or render.
+        if(const auto* keys=module.keys())
+            std::cout<<"Command MIDI: "<<keys->first<<".."<<keys->last<<'\n';
+        if(const auto* meter=module.telemetry())
+            std::cout<<"Telemetry bytes: "<<meter->bytes<<'\n';
         for(uint32_t i=0;i<api.parameter_count;i++) {
             const auto& p=api.parameters[i];
             std::cout<<p.id<<' '<<p.name<<" = "<<device.get(p.id)<<" ["<<p.minimum<<", "<<p.maximum<<"]"

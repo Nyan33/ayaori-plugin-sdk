@@ -42,6 +42,8 @@ void validate(const AyPluginV2* api,const Metadata& meta) {
 struct Loaded {
     Metadata meta;
     const AyPluginV2* api=nullptr;
+    const AyTelemetryV1* telemetry=nullptr;
+    const AyKeysV1* keys=nullptr;
 #ifdef _WIN32
     HMODULE handle=nullptr;
     ~Loaded(){if(handle)FreeLibrary(handle);}
@@ -73,7 +75,30 @@ Module::Module(const TrustedBuild& consent) {
     check(entry && !entry(0) && !entry(1) && !entry(3),"not an ABI 2 module");
     next->api=entry(AY_ABI_V2);
     validate(next->api,next->meta);
+    // Optional capabilities come from that same approved binary, not a second
+    // dependency named by a project. No additional library opens here.
+#ifdef _WIN32
+    auto symbol=[&](const char* name){return GetProcAddress(next->handle,name);};
+#else
+    auto symbol=[&](const char* name){return dlsym(next->handle,name);};
+#endif
+    if(auto get=reinterpret_cast<AyTelemetryEntryV1>(symbol("ayaori_telemetry_v1"))){
+        const auto* t=get(AY_EDITOR_ABI_V1);
+        if(t && t->abi==AY_EDITOR_ABI_V1 && t->size==sizeof(*t) && t->bytes && t->bytes<=AY_METER_MAX_V1 &&
+           !t->reserved && t->id && t->id==next->meta.id && t->capture)next->telemetry=t;
+    }
+    if(auto get=reinterpret_cast<AyKeysEntryV1>(symbol("ayaori_keys_v1"))){
+        const auto* k=get(AY_EDITOR_ABI_V1);
+        if(next->meta.midi && k && k->abi==AY_EDITOR_ABI_V1 && k->size==sizeof(*k) && k->first<=k->last && k->last<=127)next->keys=k;
+    }
     code=std::move(next);
+}
+const AyTelemetryV1* Module::telemetry() const noexcept {return code->telemetry;}
+const AyKeysV1* Instance::keys() const noexcept {return code->keys;}
+const AyKeysV1* Module::keys() const noexcept {return code->keys;}
+uint32_t Instance::capture(std::span<uint8_t> out) const noexcept {
+    const auto* t=code->telemetry;
+    return t && out.size()>=t->bytes && t->capture(data,out.data(),t->bytes)==t->bytes ? t->bytes:0;
 }
 const Metadata& Module::metadata() const noexcept {return code->meta;}
 const AyPluginV2& Module::api() const noexcept {return *code->api;}

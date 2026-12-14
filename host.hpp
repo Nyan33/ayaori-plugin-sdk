@@ -2,6 +2,7 @@
 #pragma once
 #include "aycheck_v2.h"
 #include "catalog.hpp"
+#include "ayeditor.h"
 #include <memory>
 #include <span>
 #include <vector>
@@ -22,6 +23,8 @@ class Module {
 public:
     explicit Module(const TrustedBuild&);
     const Metadata& metadata() const noexcept;
+    const AyTelemetryV1* telemetry() const noexcept;
+    const AyKeysV1* keys() const noexcept;
     const AyPluginV2& api() const noexcept;
 private:
     std::shared_ptr<const Loaded> code;
@@ -35,6 +38,7 @@ public:
     Instance(const Instance&)=delete;
     Instance& operator=(const Instance&)=delete;
     const AyPluginV2& api() const noexcept;
+    const AyKeysV1* keys() const noexcept;
     // Control/worker only. Keep an instance exclusively owned by one thread.
     float get(uint32_t id) const;
     bool set(uint32_t id,float value);
@@ -45,6 +49,7 @@ public:
     // Just these functions run in the audio callback.
     void reset() noexcept;
     int32_t process(const AyBlockV2& block) noexcept;
+    uint32_t capture(std::span<uint8_t>) const noexcept;
 private:
     std::shared_ptr<const Loaded> code;
     std::shared_ptr<const Bank> media;

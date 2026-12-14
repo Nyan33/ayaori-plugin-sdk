@@ -24,6 +24,8 @@ int main(int argc,char** argv) try {
         rejects({path.filename(),pin},"unsafe-path");
         Module good({path,pin});Instance use(good,44100);
         const auto& meta=good.metadata();
+        uint8_t bytes[AY_METER_MAX_V1]{};
+        check(!good.keys() && !good.telemetry() && !use.capture(bytes),"unexpected extension on legacy ABI 2");
         check(meta.abi==2 && (i==1?meta.role=="instrument":meta.role=="effect"),"role");
         for(uint32_t j=0;j<good.api().parameter_count;j++){
             const auto& p=good.api().parameters[j];

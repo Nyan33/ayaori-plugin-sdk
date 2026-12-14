@@ -36,3 +36,15 @@ AY_V2_EXPORT const AyPluginV2* ayaori_plugin_v2(uint32_t abi) {
     };
     return abi==2?&plugin:NULL;
 }
+
+/* Deliberately broken optional tables must not make an otherwise working
+ * instrument fail to load or let a host call an invalid callback. */
+#include "ayeditor.h"
+AY_V2_EXPORT const AyKeysV1* ayaori_keys_v1(uint32_t abi) {
+    static const AyKeysV1 keys={1,sizeof(AyKeysV1),99,128};
+    return abi==1?&keys:NULL;
+}
+AY_V2_EXPORT const AyTelemetryV1* ayaori_telemetry_v1(uint32_t abi) {
+    static const AyTelemetryV1 meter={1,sizeof(AyTelemetryV1),AY_METER_MAX_V1+1,0,"org.ayaori.bank",NULL};
+    return abi==1?&meter:NULL;
+}

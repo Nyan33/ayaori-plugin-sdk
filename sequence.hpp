@@ -3,6 +3,7 @@
 #include "host.hpp"
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <deque>
 #include <map>
 #include <stdexcept>
@@ -59,18 +60,25 @@ class Schedule {
     size_t cursor=0;
     std::array<AyEvent,AY_MAX_EVENTS> batch{};
 public:
-    Schedule(const AyPluginV2& api,Events events):timeline(std::move(events)) {
-        auto order=[](uint32_t k){
-            switch(k){
+    Schedule(const AyPluginV2& api,Events events,const AyKeysV1* keys=nullptr):timeline(std::move(events)) {
+        // Consult the optional table only while compiling. Positions and
+        // placement IDs do not change. Stable ties keep old modules identical.
+        auto order=[keys](const AyEvent& e){
+            switch(e.kind){
             case AY_PANIC:return 0;
             case AY_OFF:return 1;
             case AY_PARAMETER:return 2;
-            case AY_ON:return 3;
-            default:return 4;
+            case AY_ON:
+                return keys && e.value>=keys->first && e.value<=keys->last &&
+                       std::trunc(e.value)==e.value ? 3 : 4;
+            default:return 5;
             }
         };
         std::stable_sort(timeline.begin(),timeline.end(),[&](const auto& a,const auto& b){
-            return std::pair{a.frame,order(a.kind)}<std::pair{b.frame,order(b.kind)};
+            if(a.frame!=b.frame)return a.frame<b.frame;
+            const auto x=order(a),y=order(b);
+            if(x!=y)return x<y;
+            return x==3 && a.value<b.value; // highest command latches last
         });
         float in[2]{},out[2]{};
         for(size_t i=0;i<timeline.size();++i) {
@@ -103,7 +111,7 @@ class Chain {
     bool failed=false;
 public:
     Chain(Instance& source,Instance& insert,Events a={},Events b={}):
-        instrument(source),effect(insert),notes(source.api(),std::move(a)),controls(insert.api(),std::move(b)) {
+        instrument(source),effect(insert),notes(source.api(),std::move(a),source.keys()),controls(insert.api(),std::move(b),insert.keys()) {
         if(source.sample_rate!=insert.sample_rate)throw std::invalid_argument("sample rates must match");
         if(source.api().role!=AY_INSTRUMENT_V2 || insert.api().role!=AY_EFFECT_V2)
             throw std::invalid_argument("select an instrument then an effect");
