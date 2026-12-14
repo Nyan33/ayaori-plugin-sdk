@@ -28,12 +28,27 @@ Use **catalog** on one explicit canonical directory, off-thread. It examines at 
 
 ## Audio and event contract
 
-- One instance, one owner. Create at 8000–192000 Hz. Only process and reset run on the audio thread. No allocation, release, I/O, UI calls, locks, logging, waits or lazy resource preparation there. All other operations, including serialization, binding and destruction, require exclusive access on a control/worker thread.
+- One instance, one owner. Create at 8000–192000 Hz. In the base table only process and reset run on the audio thread. An opted-in snapshot callback has the same processing-thread restrictions. No allocation, release, I/O, UI calls, locks, logging, waits or lazy resource preparation there. All other operations, including serialization, binding and destruction, require exclusive access on a control/worker thread.
 - Each block contains 1–256 frames, absolute start position, distinct stereo interleaved binary32 buffers, and 0–256 sorted events. Input is read-only and null only for an instrument. Output is fully overwritten. Validate before mutating state. Return AY_OK on success, AY_INVALID for bad input and AY_BUSY for bounded overload. The host silences a valid distinct output on failure. The reference chain stops until explicitly restarted.
-- Each event occurs **before** frame i, where 0 ≤ i < frames. Relative frame offsets restart every block; never round each delta independently. Ties in the reference scheduler use panic, note-off, automation, note-on, glide and then original order. Preflight rejects more than 256 events in any 256-frame window. Use positive gates. The Notes helper translates chronological, complete three-byte MIDI Note On and Off, including velocity-zero Off and FIFO overlap pairing. It rejects non-note messages. It is not a hardware MIDI adapter, SMF parser or CC router.
+- Each event occurs **before** frame i, where 0 ≤ i < frames. Relative frame offsets restart every block; never round each delta independently. Ties in the reference scheduler use panic, note-off, automation, command note-on (if declared), ordinary note-on, glide and then original order. Simultaneous commands use ascending MIDI number, so the highest is last. Preflight rejects more than 256 events in any 256-frame window. Use positive gates. The Notes helper translates chronological, complete three-byte MIDI Note On and Off, including velocity-zero Off and FIFO overlap pairing. It rejects non-note messages. It is not a hardware MIDI adapter, SMF parser or CC router.
 - AY_ON: MIDI channel 0–15 in lane, unique nonzero placement ID, absolute MIDI pitch 0–127, velocity (0,1]. AY_OFF uses matching lane and ID; releasing a stolen voice must not release its replacement. AY_GLIDE requires both MIDI and GLIDE flags: change just that voice toward the absolute pitch over a positive frame duration without restarting its envelope. Reed interpolates linearly in semitones, carries the move across blocks and omits partials above Nyquist. Other than AY_ON velocity and AY_GLIDE duration, those two fields are zero.
 - AY_PARAMETER: lane AY_GLOBAL, stable nonzero ID, finite **plain units** inside the descriptor range. Up to 192 unique global parameters, lanes mask zero. Discrete values must be integral. Only AY_AUTOMATE descriptors accept events; apply an exact step and hold it. Independent sample offsets allow curves to be compiled by the host. A time reset clears voices and tails, not controls. Restore initial automation explicitly when looping.
-- AY_PANIC: lane AY_GLOBAL and remaining data fields zero. Clear voices and tails immediately. Raw chip writes, lane masks, macros and the chip-specific editor are ABI 1 features, not ABI 2 features. This revision provides no extra buses, latency compensation, external GUI ABI or cross-process isolation.
+- AY_PANIC: lane AY_GLOBAL and remaining data fields zero. Clear voices and tails immediately. Raw chip writes, lane masks, macros and the chip-specific editor are ABI 1 features, not ABI 2 features. This base table provides no extra buses, latency compensation, GUI objects or cross-process isolation.
+
+## Optional extensions in SDK 2.1
+
+[ayeditor.h](include/ayaori/ayeditor.h) defines editor extension **1** for
+processor ABI **2**. These version numbers are independent. The four base
+headers, entry points and 13 manifest fields are unchanged. Extra symbols
+are negotiated separately, never appended to the processor table.
+
+The reference host exposes `Module::keys()` and `Module::telemetry()` only
+after explicitly loading an approved processor. `Instance::capture()` copies
+a complete snapshot after processing or returns zero. An absent, unknown
+or invalid optional table is not a reason to reinterpret the base ABI.
+The CLI does not open a companion. See [the editor guide](examples/editor/README.md)
+for gesture ownership, telemetry lifetime, the optional separate Studio
+sidecar and instructions for independent approval of each binary.
 
 ## Recall and media
 

@@ -1,8 +1,14 @@
-# Ayaori Native SDK 2
+# Ayaori Native SDK 2.1
 
 Build an instrument in C, put a C++ effect after it and hear the result without installing a DAW. **Reed** is an eight-voice synth with note-specific pitch glides. **Trim** has two audio inputs, independent left/right gain and a polarity switch. Both run in the same small offline host.
 
 This is a native **AyPlug** development kit, not VST, a Windows translator or an installer for the main editor. The offline reference CLI and tests are included here; the production loader and editor belong to [Ayaori Studio](https://github.com/Nyan33/ayaori). See [ORIGIN.md](ORIGIN.md) for the initial source revision.
+
+## Which version?
+
+- **[v2.0.0](https://github.com/Nyan33/ayaori-plugin-sdk/tree/v2.0.0)** remains the baseline for existing DSPs and the native ABI 2 manifest. A project that pins that release does not need to migrate. The frozen ABI 1 header still belongs to the original instrument loader, not the ABI 2 CLI.
+- **2.1.0 in this tree** adds portable, per-module state and the optional [editor extension](examples/editor/README.md). These features require the newer headers. Use [the existing CMake target](examples/README.md) with `find_package(AyaoriSDK 2.1 REQUIRED CONFIG)` if you depend on them. Nothing here changes the numeric processor ABI or forces a graphical dependency.
+- For reproducible builds, pin the exact tested source revision. The CMake package version is not a release tag, a module version or a trust grant.
 
 ## First sound
 
@@ -12,7 +18,7 @@ From the repository root, use a 64-bit C11/C++20 toolchain and CMake 3.20 or new
 cmake -P verify.cmake
 ~~~
 
-The script builds the host, runs CTest, installs the kit into the build directory, builds the installed examples as a **separate project** and opens both packages. It saves the pair, starts a new process and compares two WAV files byte for byte. Open the **Listen** path printed at the end: two bars and a release tail, 204,000 stereo frames at 48 kHz. A new demo folder is created on each run.
+The script builds the host, runs CTest, installs the kit into the build directory and builds the installed examples as **separate projects**. It checks the optional controller protocol and probes ToneLamp, then opens Reed and Trim. It saves the pair, starts a new process and compares two WAV files byte for byte. Open the **Listen** path printed at the end: two bars and a release tail, 204,000 stereo frames at 48 kHz. A new demo folder is created on each run.
 
 To choose a generator or directory:
 
@@ -59,7 +65,11 @@ Get-FileHash take.wav,repeat.wav
 
 Pins above come from **your own local build**. A scan reads only metadata; a probe or render explicitly loads the selected binaries. Choose new output names: the host refuses an existing WAV or preset. The pair stores initial controls, not transport position, voices or later automation; pass timed edits again when repeating a performance. A pair never chooses an executable. A plugin that declines MIDI receives no example notes.
 
-## Keep one sound with its package
+## Inspect optional capabilities (2.1+)
+
+`ayplug probe` reports a processor's silent MIDI range and telemetry size if it offers them. The [ToneLamp walkthrough](examples/editor/README.md) shows how two note commands change a single voice. After verification, the local ToneLamp package is in `build-sdk/lamp/` (or `build-sdk/lamp/Release/` for a multi-config build). The probe never opens a companion library; a real native window needs its own host and explicit permission.
+
+## Keep one sound with its package (2.1+)
 
 With the same local build and variables as above, choose **new** filenames.
 On Windows use a writable local drive other than C:. No files or folders
@@ -99,6 +109,8 @@ Copy [examples](examples/) somewhere outside this checkout. See the [authoring g
 | --- | --- |
 | Metadata-only inventory for an app | [catalog.hpp](catalog.hpp), [catalog.cpp](catalog.cpp), [example manifest](fixtures/Reed.json) |
 | ABI and optional author helpers | [ayplug_v2.h](include/ayaori/ayplug_v2.h), [aycheck_v2.h](include/ayaori/aycheck_v2.h), [aystate_v2.h](include/ayaori/aystate_v2.h) |
+| Optional editor ABI, C processor and C++ host exercise | [ayeditor.h](include/ayaori/ayeditor.h), [ToneLamp](examples/editor/README.md) |
+| Per-package user data, explicit saves only | [plugin_data.hpp](include/ayaori/plugin_data.hpp), [storage rules](CONTRACT.md#portable-user-data-host-only) |
 | Trust check, control and rendering | [host.hpp](host.hpp), [sequence.hpp](sequence.hpp) |
 | Asynchronous project banks and preset pair | [media.hpp](media.hpp), [preset.hpp](preset.hpp) |
 | Tests, including callback allocation instrumentation | [tests](tests/) |

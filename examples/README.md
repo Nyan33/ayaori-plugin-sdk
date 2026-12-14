@@ -26,6 +26,10 @@ cmake --build build --config Release --target Balance_bundle
 
 The package is build/Balance.ayplug (or build/Release/Balance.ayplug). Keep the adjacent Balance.ayplug.sha256 as your independent local build record. In the installed CLI run **ayplug probe** with the absolute package directory and that pin. The host checks both name/ID/role and bytes. Use the rendered WAV example from the SDK documentation to hear your effect after Reed.
 
+## Optional 2.1 example
+
+Build [ToneLamp and the editor callback exercise](editor/README.md) separately from the `editor` subdirectory against SDK 2.1 or later in the 2.x series. The parent examples project intentionally keeps its 2.0 minimum; the Reed and Trim processors do not require any extension.
+
 ## Implementation checklist
 
 1. Keep parameter IDs and units stable across updates. Add migration to load() before changing your state schema. Never serialize a native struct, pointer, sample rate or path.
