@@ -105,8 +105,9 @@ from transport. The exercise only tracks ownership; it has no audio device.
 The following is the desktop **qt6-widgets** profile, not a requirement
 for a valid ABI 2 processor. Build the companion separately with a compatible
 Qt runtime, platform and architecture. The core packaging helper produces
-only the DSP and its normal manifest. To supply a genuine window, ship
-its module and an original self-contained GLB with a separate
+only the DSP and its normal manifest. For a genuine window attach a
+[companion module](../effect/README.md) with `ayaori_add_editor` (SDK 2.2).
+Optionally include an original self-contained GLB. The result has a separate
 `editor.json` in the same `Target.ayplug/` directory. Do not copy the
 headless exercise there. Illustrative field names (the bracketed digests
 below are **not valid pins**):
@@ -125,8 +126,12 @@ below are **not valid pins**):
 }
 ~~~
 
-Use exactly these nine fields in at most 4096 UTF-8 bytes. The ID and
-processor digest must agree with the main manifest. Use a distinct simple
+Use exactly these nine fields for an editor with a model. SDK 2.2 also
+defines a **seven-field** form: omit **both** `asset` and `assetSha256`
+for editors with no model, passing a null asset pointer and zero bytes.
+Do not use empty strings, placeholders, or either field alone. Older hosts
+may not recognize this form; the DSP manifest and editor C ABI are unchanged.
+Both forms fit in at most 4096 UTF-8 bytes. The ID and processor digest must agree with the main manifest. Use a distinct simple
 editor basename, matching the DSP suffix (`.dll` on Windows, `.so` on
 Linux). Under `resources/` allow up to five subfolders and one `.glb`;
 use ASCII letters, digits, underscores and hyphens in names. Keep each

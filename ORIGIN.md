@@ -20,3 +20,23 @@ desktop host interface. The portable save helper is host-side C++20, not
 a new DSP dependency. ToneLamp and its callback exercise are standalone
 examples. No application checkout, product code or artwork is required.
 All new SDK material keeps the kit's GPL-3.0-only terms.
+
+## Media editor interoperability (SDK 2.2)
+
+The SDK provides its own GPL-3.0-only declarations and examples for the
+optional binary interface used by [Ivory Cart 1.0.0](https://github.com/Nyan33/ayaori-ivory-cart/tree/a41720211c8ee66a0984f7fe3b98f5490cfbc436).
+The symbol, calling convention, version, record layout, numeric limits and
+callback semantics intentionally match that existing client. The SDK
+describes the interface with named callback types and includes its own
+checks and synthetic exercise. It does not import the plug-in's AGPL-only
+header, implementation, graphical resources, sound banks or build system.
+Ivory Cart retains its own notices and terms. Use one declaration of the
+interface per translation unit; the two headers are alternatives.
+
+
+The optional whole-state and playback-bank services, canonical preset
+codec and synthetic exercises are GPL-3.0-only SDK work. The original
+reference SHA-256 helper now also ships as `ay_sha256.hpp`.
+The SDK and Studio's GPL-3.0-only host subset share the immutable bank
+read, copy, persist and non-replacing publication implementation.
+No third-party plug-in sources, recordings or artwork are required.

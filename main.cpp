@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "media.hpp"
 #include "preset.hpp"
+#include "aypreset.hpp"
 #include "include/ayaori/plugin_data.hpp"
 #include "sequence.hpp"
 #include "reference/wav.hpp"
@@ -24,9 +25,12 @@ ayplug render <absolute-instrument> <pin> <absolute-effect> <pin> <new.wav>
   [--project <absolute-project>] [--bank source|insert <key>]
   [--load <patch>] [--save <new-patch>]
   [--load-preset source|insert <name.aypreset>]
+  [--load-factory source|insert <name.aypreset>]
   [--save-preset source|insert <new-name.aypreset>]
+  [--save-with-audio source|insert <new-name.aypreset>]
   [--set source|insert <parameter-id> <value>]
   [--at <sample> source|insert <parameter-id> <value>]
+  [--insert-note <start-sample> <length> <channel-0..15> <key> <velocity-1..127>]
 Use trusted, immutable local builds only. list and paths read metadata, not code.
 Per-module presets are bare .aypreset filenames beside each package, not project paths.
 )";
@@ -34,7 +38,8 @@ struct Event {bool insert;uint32_t id;float value;};
 struct Options {
     fs::path project,load,save,saveName;
     std::array<fs::path,2> loadNames;
-    bool saveInsert=false;
+    std::array<bool,2> factory{};
+    bool saveInsert=false,withAudio=false;
     std::string source_key,insert_key;
     std::vector<Event> values;
     Events source,insert;
@@ -50,6 +55,7 @@ float decimal(const char* s) {
 Options options(int argc,char** argv) {
     Options out;
     int i=7;
+    uint32_t nextInsertId=1;
     auto next=[&](){check(i<argc,"incomplete option");return argv[i++];};
     auto insert=[&](){
         std::string_view label=next();
@@ -59,21 +65,31 @@ Options options(int argc,char** argv) {
         std::string_view flag=next();
         if(flag=="--load")out.load=next();
         else if(flag=="--save")out.save=next();
-        else if(flag=="--save-preset" || flag=="--load-preset") {
+        else if(flag=="--save-preset" || flag=="--load-preset" ||
+                flag=="--load-factory" || flag=="--save-with-audio") {
             const bool effect=insert();
             const fs::path name(next());
             check(name==name.filename() && name.extension()==".aypreset",
                   "choose a single .aypreset filename without a directory");
-            if(flag=="--load-preset"){
+            if(flag=="--load-preset" || flag=="--load-factory"){
                 check(out.loadNames[effect].empty(),"choose only one preset per module");
-                out.loadNames[effect]=name;
+                out.loadNames[effect]=name;out.factory[effect]=flag=="--load-factory";
             }else{
                 check(out.saveName.empty(),"save one module at a time");
-                out.saveName=name;out.saveInsert=effect;
+                out.saveName=name;out.saveInsert=effect;out.withAudio=flag=="--save-with-audio";
             }
         }
         else if(flag=="--project")out.project=next();
         else if(flag=="--bank"){auto& key=insert()?out.insert_key:out.source_key;key=next();}
+        else if(flag=="--insert-note"){
+            const auto time=integer(next()),length=integer(next()),channel=integer(next());
+            const auto key=integer(next()),velocity=integer(next());
+            check(time<duration && length && length<duration-time && channel<16 &&
+                  key<128 && velocity && velocity<128,"invalid insert note or release outside the cue");
+            const auto id=nextInsertId++;
+            out.insert.push_back({time,AY_ON,channel,id,0,float(key),float(velocity)/127.f,0});
+            out.insert.push_back({time+length,AY_OFF,channel,id,0,float(key),0,0});
+        }
         else if(flag=="--set" || flag=="--at"){
             const auto time=flag=="--at"?integer(next()):0;
             check(time<duration,"event is outside the cue");
@@ -112,6 +128,26 @@ void write_patch(const fs::path& path,std::span<const uint8_t> bytes) {
     out.write(reinterpret_cast<const char*>(bytes.data()),std::streamsize(bytes.size()));
     out.close();check(bool(out),"preset write failed");
 }
+// This host chooses the playback format from a trusted processor, not
+// a path, file name or the preset itself. The processor must still bind it.
+std::string_view mediaKind(std::string_view id){
+    if(id=="org.ayaori.ivory-cart")return "sf2";
+    if(id=="org.ayaori.noref")return "nrb";
+    if(id=="org.ayaori.kinu")return "kinu";
+    return "bank";
+}
+bool canTravel(std::string_view kind){return kind=="nrb" || kind=="kinu";}
+
+// Only derive one existing read-only leaf below the already approved package.
+// No scan, fallback to user folders or ability to write into the package.
+fs::path factoryFile(const fs::path& package,Kind kind,const fs::path& verifiedLeaf){
+    const auto folder=package/(kind==Kind::Presets?"Presets":"media");
+    const auto file=folder/verifiedLeaf.filename();
+    check(!fs::is_symlink(folder) && fs::is_directory(folder) &&
+          !fs::is_symlink(file) && fs::is_regular_file(file) && fs::canonical(file)==file,
+          "factory file unavailable or unsafe");
+    return file;
+}
 void render(int argc,char** argv) {
     auto opt=options(argc,argv);
     fs::path dest=argv[6];fresh(dest);
@@ -125,23 +161,61 @@ void render(int argc,char** argv) {
     auto st=Pair{{source.metadata().id,opt.source_key,{}},{insert.metadata().id,opt.insert_key,{}}};
     if(!opt.load.empty())st=decode(ay::readBounded(opt.load,AY_MAX_STATE*2+512));
     check(st.source.id==source.metadata().id && st.insert.id==insert.metadata().id,"patch is for other modules");
+    std::array<BankPtr,2> active;
+    auto bind=[&](bool effect,BankPtr prepared){
+        check((effect?fx:synth).bind(prepared),"module rejected the bank");
+        active[effect]=std::move(prepared);
+    };
     if(!st.source.bank.empty()||!st.insert.bank.empty()) {
         check(!opt.project.empty(),"choose the project containing this patch's media");
         MediaStore media(opt.project);
-        if(!st.source.bank.empty())check(synth.bind(media.open(st.source.bank).get()),"instrument rejected bank");
-        if(!st.insert.bank.empty())check(fx.bind(media.open(st.insert.bank).get()),"effect rejected bank");
+        if(!st.source.bank.empty())bind(false,media.open(st.source.bank).get());
+        if(!st.insert.bank.empty())bind(true,media.open(st.insert.bank).get());
     }
     if(!opt.load.empty())check(synth.load(st.source.state) && fx.load(st.insert.state),"patch rejected");
+    // Media type is a host profile, never inferred from an untrusted preset.
+    // Unknown processors can still use a generic opaque bank.
+    auto binding=[&](bool effect){
+        const auto& patch=effect?st.insert:st.source;
+        if(patch.bank.empty())return ayaori::preset::Media{};
+        return ayaori::preset::Media{std::string(mediaKind(patch.id)),patch.bank};
+    };
     // The host (not the plug-in or the state blob) supplies identity and location.
     auto location=[&](bool effect){
         return Location::external(argv[effect?4:2],effect?insert.metadata().id:source.metadata().id);
     };
     for(bool effect:{false,true})if(!opt.loadNames[effect].empty()){
         const auto place=location(effect);
-        const auto file=place.file(Kind::Presets,opt.loadNames[effect]);
-        check(place.present(),"preset folder unavailable or unsafe");
-        const auto data=ay::readBounded(file,AY_MAX_STATE);
-        check((effect?fx:synth).load(data),"module rejected the preset");
+        const auto selectFile=[&](Kind kind,const fs::path& leaf){
+            const auto file=place.file(kind,leaf);
+            if(opt.factory[effect])return factoryFile(argv[effect?4:2],kind,file);
+            if(kind==Kind::Media){
+                // A user patch derived from a factory sound need not copy
+                // its bank. Only actual absence permits this exact lookup:
+                // links, damaged content and unsafe folders remain errors.
+                const bool missingFolder=fs::symlink_status(file.parent_path()).type()==fs::file_type::not_found;
+                check(missingFolder || place.present(kind),"unsafe user media folder");
+                if(missingFolder || fs::symlink_status(file).type()==fs::file_type::not_found)
+                    return factoryFile(argv[effect?4:2],kind,file);
+            }
+            check(place.present(kind),"preset or media folder unavailable; relink the original bank");
+            return file;
+        };
+        const auto file=selectFile(Kind::Presets,opt.loadNames[effect]);
+        const auto data=ay::readBounded(file,ayaori::preset::max_bytes);
+        auto& target=effect?st.insert:st.source;
+        const auto required=ayaori::preset::required_media(data,target.id);
+        if(!required.kind.empty() && target.bank.empty()){
+            check(required.kind==mediaKind(target.id) && canTravel(required.kind),
+                  "select the exact playback bank using --project and --bank");
+            check(opt.save.empty(),"bind project media explicitly before saving a pair");
+            const auto bank=Bank::read(selectFile(Kind::Media,required.sha256+".bin"));
+            check(bank->key()==required.sha256,"portable bank content changed");
+            bind(effect,bank);
+            target.bank=bank->key();
+        }
+        const auto patch=ayaori::preset::decode(data,target.id,binding(effect));
+        check((effect?fx:synth).load(patch.state),"module rejected the preset");
         std::cout<<"Loaded: "<<utf8(file)<<'\n';
     }
     for(auto edit:opt.values)check((edit.insert?fx:synth).set(edit.id,edit.value),"invalid setting");
@@ -151,8 +225,13 @@ void render(int argc,char** argv) {
         auto place=location(opt.saveInsert);
         const auto file=place.file(Kind::Presets,opt.saveName);
         place.checkBase();
+        check(!fs::exists(file) && !fs::is_symlink(file),"choose a new preset name");
+        if(opt.withAudio)
+            check(active[opt.saveInsert] && canTravel(binding(opt.saveInsert).kind),
+                  "Save with audio needs a validated Kinu or NoRef playback bank");
         check(file.lexically_normal()!=fs::absolute(dest).lexically_normal(),"use distinct preset and WAV files");
-        preset=(opt.saveInsert?fx:synth).save();
+        const auto& target=opt.saveInsert?st.insert:st.source;
+        preset=ayaori::preset::encode(target.id,(opt.saveInsert?fx:synth).save(),binding(opt.saveInsert));
     }
     auto notes=(source.api().flags&AY_MIDI_V2)?phrase():Events{};
     notes.insert(notes.end(),opt.source.begin(),opt.source.end());
@@ -162,7 +241,14 @@ void render(int argc,char** argv) {
         check(chain.render(audio.data()+2*start,std::min(128u,duration-start))==AY_OK,"process failed");
     float peak=0;for(auto v:audio)peak=std::max(peak,std::abs(v));
     if(!preset.empty()) {
-        auto path=location(opt.saveInsert).saveNew(Kind::Presets,opt.saveName,preset);
+        const auto place=location(opt.saveInsert);
+        if(opt.withAudio){
+            const auto& bank=active[opt.saveInsert];
+            MediaStore portable(place.prepareMediaRoot());
+            portable.persist(bank).get();
+            std::cout<<"Audio: "<<utf8(place.file(Kind::Media,bank->key()+".bin"))<<'\n';
+        }
+        auto path=place.saveNew(Kind::Presets,opt.saveName,preset);
         std::cout<<"Saved: "<<utf8(path)<<'\n';
     }
     ay::wav(dest,audio,rate);

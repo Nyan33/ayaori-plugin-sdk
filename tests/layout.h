@@ -1,6 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 #include "ayplug_v2.h"
-#include "ayeditor.h"
+#include "ay_editor_media_v1.h"
+#include "ay_editor_state_v1.h"
+#include "aycheck_editor_bank_v1.h"
 #include <stddef.h>
 #include <float.h>
 #ifdef __cplusplus
@@ -32,4 +34,27 @@ CHECK(sizeof(AyTelemetryV1)==32 && offsetof(AyTelemetryV1,capture)==24);
 CHECK(sizeof(AyEditorHostV1)==64 && offsetof(AyEditorHostV1,read)==16);
 CHECK(offsetof(AyEditorHostV1,asset)==48 && offsetof(AyEditorHostV1,reserved)==60);
 CHECK(sizeof(AyEditorV1)==64 && offsetof(AyEditorV1,create)==24 && offsetof(AyEditorV1,destroy)==56);
+CHECK(AY_EDITOR_MEDIA_ABI_V1==1 && AY_EDITOR_MEDIA_PAGE_V1==128 && AY_EDITOR_MEDIA_LIMIT_V1==65535);
+CHECK(AY_MEDIA_EMPTY==0 && AY_MEDIA_READY==1 && AY_MEDIA_MISSING==2);
+CHECK(sizeof(AyMediaHeaderV1)==152 && offsetof(AyMediaHeaderV1,instance)==0);
+CHECK(offsetof(AyMediaHeaderV1,revision)==8 && offsetof(AyMediaHeaderV1,status)==16);
+CHECK(offsetof(AyMediaHeaderV1,count)==20 && offsetof(AyMediaHeaderV1,label)==24);
+CHECK(sizeof(AyMediaRowV1)==104 && offsetof(AyMediaRowV1,bank)==0);
+CHECK(offsetof(AyMediaRowV1,program)==4 && offsetof(AyMediaRowV1,name)==8);
+CHECK(sizeof(AyEditorMediaV1)==48 && offsetof(AyEditorMediaV1,abi)==0);
+CHECK(offsetof(AyEditorMediaV1,size)==4 && offsetof(AyEditorMediaV1,context)==8);
+CHECK(offsetof(AyEditorMediaV1,header)==16 && offsetof(AyEditorMediaV1,rows)==24);
+CHECK(offsetof(AyEditorMediaV1,choose)==32 && offsetof(AyEditorMediaV1,audition)==40);
+CHECK(AY_EDITOR_STATE_ABI_V1==1);
+CHECK(sizeof(AyStateStampV1)==16 && offsetof(AyStateStampV1,revision)==8);
+CHECK(sizeof(AyEditorStateV1)==32 && offsetof(AyEditorStateV1,abi)==0);
+CHECK(offsetof(AyEditorStateV1,size)==4 && offsetof(AyEditorStateV1,context)==8);
+CHECK(offsetof(AyEditorStateV1,read)==16 && offsetof(AyEditorStateV1,apply)==24);
+CHECK(AY_EDITOR_BANK_ABI_V1==1 && AY_BANK_EMPTY==0 && AY_BANK_READY==1 && AY_BANK_MISSING==2);
+CHECK(sizeof(AyBankHeaderV1)==64 && offsetof(AyBankHeaderV1,revision)==8);
+CHECK(offsetof(AyBankHeaderV1,status)==16 && offsetof(AyBankHeaderV1,reserved)==20);
+CHECK(offsetof(AyBankHeaderV1,bytes)==24 && offsetof(AyBankHeaderV1,sha256)==32);
+CHECK(sizeof(AyEditorBankV1)==48 && offsetof(AyEditorBankV1,context)==8);
+CHECK(offsetof(AyEditorBankV1,header)==16 && offsetof(AyEditorBankV1,read)==24);
+CHECK(offsetof(AyEditorBankV1,choose)==32 && offsetof(AyEditorBankV1,apply)==40);
 #undef CHECK

@@ -31,9 +31,14 @@ void exercise(const fs::path& root,Module& m) {
     {MediaStore cap(root);reject([&]{cap.import_file(big).get();});}
     fs::remove(big);
     Instance sample(m,48000);
+    std::weak_ptr<const Bank> held=a;
     check(sample.bind(a),"valid bank rejected");a.reset();
+    check(!held.expired(),"active instance dropped the last storage owner");
     auto state=sample.save();check(state.size()==32,"state grew with media");
-    check(!sample.bind(invalid) && sample.save()==state,"bad bind lost the good bank");
+    check(!sample.bind(invalid) && sample.save()==state && !held.expired(),"bad bind lost the good bank");
+    std::weak_ptr<const Bank> rejected=invalid;
+    invalid.reset();
+    check(rejected.expired(),"rejected storage escaped the bind call");
     float out[4]{};AyBlockV2 block{sizeof(block),2,0,nullptr,out,nullptr,0,0};
     check(sample.process(block)==AY_OK && out[3]==.25f,"bank memory was not retained");
     Instance restored(m,44100);
@@ -45,6 +50,16 @@ void exercise(const fs::path& root,Module& m) {
     std::fstream(persisted,std::ios::binary|std::ios::in|std::ios::out).put('X');
     reject([&]{store.open(k).get();});
     check(sample.process(block)==AY_OK && out[0]==.25f,"active immutable data changed");
+    std::weak_ptr<const Bank> replacement=wrong;
+    check(sample.bind(wrong) && held.expired(),"replacement retained old storage");
+    {
+        Instance sibling(m,48000);
+        check(sibling.bind(wrong),"failed to share immutable bank");
+        wrong.reset();
+        check(sample.bind({}) && !replacement.expired(),"detach stole sibling's storage");
+        check(sibling.process(block)==AY_OK && out[0]==33/256.f,"sibling's bytes changed");
+    }
+    check(replacement.expired(),"destroy retained another instance's bank");
 #ifndef _WIN32
     fs::remove(persisted);fs::create_symlink(other,persisted);
     reject([&]{store.open(k).get();});

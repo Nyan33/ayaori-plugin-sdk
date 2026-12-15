@@ -1,4 +1,4 @@
-# Ayaori Native SDK 2.1
+# Ayaori Native SDK 2.2
 
 Build an instrument in C, put a C++ effect after it and hear the result without installing a DAW. **Reed** is an eight-voice synth with note-specific pitch glides. **Trim** has two audio inputs, independent left/right gain and a polarity switch. Both run in the same small offline host.
 
@@ -7,7 +7,8 @@ This is a native **AyPlug** development kit, not VST, a Windows translator or an
 ## Which version?
 
 - **[v2.0.0](https://github.com/Nyan33/ayaori-plugin-sdk/tree/v2.0.0)** remains the baseline for existing DSPs and the native ABI 2 manifest. A project that pins that release does not need to migrate. The frozen ABI 1 header still belongs to the original instrument loader, not the ABI 2 CLI.
-- **2.1.0 in this tree** adds portable, per-module state and the optional [editor extension](examples/editor/README.md). These features require the newer headers. Use [the existing CMake target](examples/README.md) with `find_package(AyaoriSDK 2.1 REQUIRED CONFIG)` if you depend on them. Nothing here changes the numeric processor ABI or forces a graphical dependency.
+- **2.1.0** adds portable, per-module state and the optional [editor extension](examples/editor/README.md). These features require the newer headers. Use [the existing CMake target](examples/README.md) with `find_package(AyaoriSDK 2.1 REQUIRED CONFIG)` if you depend on them. Nothing here changes the numeric processor ABI or forces a graphical dependency.
+- **2.2.0 in this tree** introduces [common single-module presets](PRESETS.md) and optional [indexed media](examples/media/README.md), [whole-patch](examples/state/README.md) and [generated bank](CONTRACT.md#generated-bank-editor-service-sdk-22) services. Request `find_package(AyaoriSDK 2.2 REQUIRED CONFIG)` to use them. Existing processors, manifests and ordinary editors need no changes.
 - For reproducible builds, pin the exact tested source revision. The CMake package version is not a release tag, a module version or a trust grant.
 
 ## First sound
@@ -18,7 +19,7 @@ From the repository root, use a 64-bit C11/C++20 toolchain and CMake 3.20 or new
 cmake -P verify.cmake
 ~~~
 
-The script builds the host, runs CTest, installs the kit into the build directory and builds the installed examples as **separate projects**. It checks the optional controller protocol and probes ToneLamp, then opens Reed and Trim. It saves the pair, starts a new process and compares two WAV files byte for byte. Open the **Listen** path printed at the end: two bars and a release tail, 204,000 stereo frames at 48 kHz. A new demo folder is created on each run.
+The script builds the host, runs CTest, installs the kit into the build directory and builds the installed examples as **separate projects**. It checks the controller, media and patch editor examples, runs an external MIDI-driven effect, and probes ToneLamp, then opens Reed and Trim. It saves the pair, starts a new process and compares two WAV files byte for byte. Open the **Listen** path printed at the end: two bars and a release tail, 204,000 stereo frames at 48 kHz. A new demo folder is created on each run.
 
 To choose a generator or directory:
 
@@ -69,7 +70,7 @@ Pins above come from **your own local build**. A scan reads only metadata; a pro
 
 `ayplug probe` reports a processor's silent MIDI range and telemetry size if it offers them. The [ToneLamp walkthrough](examples/editor/README.md) shows how two note commands change a single voice. After verification, the local ToneLamp package is in `build-sdk/lamp/` (or `build-sdk/lamp/Release/` for a multi-config build). The probe never opens a companion library; a real native window needs its own host and explicit permission.
 
-## Keep one sound with its package (2.1+)
+## Keep one sound with its package (2.2)
 
 With the same local build and variables as above, choose **new** filenames.
 On Windows use a writable local drive other than C:. No files or folders
@@ -91,8 +92,11 @@ For instance, this gives you `Reed.ayplug` and
 `Reed.ayplug.data/org.ayaori.reed/Presets/Bright.aypreset` beside each
 other. Move both folders together. Only the chosen module's initial
 settings go into its file. You may load one named preset for each module
-in the same render. Use `--project` and `--bank` for any existing media
-the settings require. To store *both* sounds and their bank references,
+in the same render. Use `--load-factory` for a named factory preset.
+For project media use `--project` and `--bank`; a SoundFont always stays
+external. For Kinu and NoRef, [Save with audio](PRESETS.md#portable-banks-and-factory-recall)
+explicitly adds a deduplicated playback bank beside the presets. The
+preset **alone** does not include that audio. To store *both* sounds and their bank references,
 keep using `--save` and `--load` with `.aypair`.
 
 Supply a single `.aypreset` filename, not a path. Existing presets are
@@ -110,8 +114,13 @@ Copy [examples](examples/) somewhere outside this checkout. See the [authoring g
 | Metadata-only inventory for an app | [catalog.hpp](catalog.hpp), [catalog.cpp](catalog.cpp), [example manifest](fixtures/Reed.json) |
 | ABI and optional author helpers | [ayplug_v2.h](include/ayaori/ayplug_v2.h), [aycheck_v2.h](include/ayaori/aycheck_v2.h), [aystate_v2.h](include/ayaori/aystate_v2.h) |
 | Optional editor ABI, C processor and C++ host exercise | [ayeditor.h](include/ayaori/ayeditor.h), [ToneLamp](examples/editor/README.md) |
+| External effects, MIDI routing and Qt companion packaging | [PulseGate](examples/effect/README.md), [CMake helper](cmake/Editor.cmake) |
+| Indexed media, selection, relink and audition | [ay_editor_media_v1.h](include/ayaori/ay_editor_media_v1.h), [checks](include/ayaori/aycheck_editor_media_v1.h), [picker example](examples/media/README.md) |
+| Generated playback banks, private copies, reopen and relink | [ay_editor_bank_v1.h](include/ayaori/ay_editor_bank_v1.h), [checks](include/ayaori/aycheck_editor_bank_v1.h), [reference exercise](tests/editor_bank.cpp) |
+| Atomic patch replacement, stale edit detection and Undo | [ay_editor_state_v1.h](include/ayaori/ay_editor_state_v1.h), [checks](include/ayaori/aycheck_editor_state_v1.h), [Reed example](examples/state/README.md) |
 | Per-package user data, explicit saves only | [plugin_data.hpp](include/ayaori/plugin_data.hpp), [storage rules](CONTRACT.md#portable-user-data-host-only) |
 | Trust check, control and rendering | [host.hpp](host.hpp), [sequence.hpp](sequence.hpp) |
+| Common instrument/effect presets | [aypreset.hpp](include/ayaori/aypreset.hpp), [file format and migration](PRESETS.md) |
 | Asynchronous project banks and preset pair | [media.hpp](media.hpp), [preset.hpp](preset.hpp) |
 | Tests, including callback allocation instrumentation | [tests](tests/) |
 
@@ -127,6 +136,8 @@ KEY="$("$H" import "$PROJECT" "$BANK_FILE")"
 ~~~
 
 Copy the project's media directory as well as the preset. The hash identifies content, not authority to load code. The instrument decides how to validate the bank and which keys it responds to.
+
+A GUI can optionally show indexed programs with the [media editor service](CONTRACT.md#media-editor-service-sdk-22). Its availability is independent of the processor's existing bank support. A console host can bind a bank without loading a companion.
 
 ### Platforms
 

@@ -39,6 +39,8 @@ struct Stage {
     ~Stage(){std::error_code ec;fs::remove(file,ec);fs::remove(folder,ec);}
 };
 void publish(const fs::path& project,const Bank& bank,uint64_t quota) {
+    uint64_t used=bank.bytes().size();size_t count=0;
+    check(used<=quota,"project media quota exceeded");
     directory(project);
     const auto root=project/"media";
     if(!fs::exists(root))fs::create_directory(root);
@@ -46,8 +48,6 @@ void publish(const fs::path& project,const Bank& bank,uint64_t quota) {
     const auto path=root/(bank.key()+".bin");
     check(!fs::is_symlink(path),"invalid media symlink");
     if(fs::exists(path)){match(path,bank.bytes());return;}
-    uint64_t used=bank.bytes().size();size_t count=0;
-    check(used<=quota,"project media quota exceeded");
     for(auto& child:fs::directory_iterator(root)) {
         check(++count<4096 && !child.is_symlink() && child.is_regular_file(),"invalid media directory");
         auto bytes=child.file_size();
@@ -58,15 +58,31 @@ void publish(const fs::path& project,const Bank& bank,uint64_t quota) {
     out.write(reinterpret_cast<const char*>(bank.bytes().data()),std::streamsize(bank.bytes().size()));
     out.close();check(bool(out),"bank write failed");
     match(stage.file,bank.bytes());
-    // The local project store has one writer. Never replace an existing bank.
-    check(!fs::exists(path) && !fs::is_symlink(path),"bank appeared during import");
-    fs::rename(stage.file,path);
+    // Publish without replacing a file that might have arrived between
+    // verification and this operation (another open Studio or a sync tool).
+    // The staging file and destination are on one local filesystem.
+    std::error_code linkError;
+    fs::create_hard_link(stage.file,path,linkError);
+    if(linkError){
+        check(fs::exists(path) && !fs::is_symlink(path),
+              "cannot publish the bank; use a local NTFS, APFS or Linux filesystem");
+        match(path,bank.bytes());
+    }
 }
 }
 Bank::Bank(State source):data(std::move(source)),hex(ay::digest(data)) {
     ref.size=sizeof(ref);ref.bytes=data.size();ref.data=data.data();
     auto nibble=[](char c){return c<='9'?c-'0':10+c-'a';};
     for(size_t j=0;j<32;j++)ref.sha256[j]=uint8_t(nibble(hex[2*j])*16+nibble(hex[2*j+1]));
+}
+BankPtr Bank::read(const fs::path& path,size_t limit){
+    check(path.is_absolute() && !fs::is_symlink(path) && fs::is_regular_file(path) &&
+          fs::canonical(path)==path,"explicit canonical bank path required");
+    return BankPtr(new Bank(ay::readBounded(path,std::min(limit,size_t(AY_MAX_MEDIA_V2)))));
+}
+BankPtr Bank::copy(std::span<const uint8_t> source){
+    check(source.data() && !source.empty() && source.size()<=AY_MAX_MEDIA_V2,"invalid media size");
+    return BankPtr(new Bank(State(source.begin(),source.end())));
 }
 struct MediaStore::Worker {
     fs::path project;
@@ -110,9 +126,7 @@ MediaStore::~MediaStore()=default;
 std::future<BankPtr> MediaStore::import_file(fs::path selected) {
     return worker->submit(std::packaged_task<BankPtr()>(
         [project=worker->project,quota=worker->quota,file=std::move(selected)] {
-            check(file.is_absolute() && !fs::is_symlink(file) && fs::canonical(file)==file,
-                  "explicit canonical bank path required");
-            BankPtr bank(new Bank(ay::readBounded(file,size_t(std::min<uint64_t>(AY_MAX_MEDIA_V2,quota)))));
+            auto bank=Bank::read(file,size_t(std::min<uint64_t>(AY_MAX_MEDIA_V2,quota)));
             publish(project,*bank,quota);return bank;
         }));
 }
@@ -123,6 +137,14 @@ std::future<BankPtr> MediaStore::open(std::string key) {
             auto bytes=ay::readBounded(root/(k+".bin"),size_t(std::min<uint64_t>(AY_MAX_MEDIA_V2,quota)));
             BankPtr bank(new Bank(std::move(bytes)));
             check(bank->key()==k,"wrong bank digest");return bank;
+        }));
+}
+std::future<BankPtr> MediaStore::persist(BankPtr bank){
+    return worker->submit(std::packaged_task<BankPtr()>(
+        [project=worker->project,quota=worker->quota,bank=std::move(bank)]{
+            check(bool(bank),"no prepared media");
+            publish(project,*bank,quota);
+            return bank;
         }));
 }
 bool Instance::bind(BankPtr bank) {

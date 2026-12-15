@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-3.0-only
+cmake_minimum_required(VERSION 3.20)
+project(StateEditorExample LANGUAGES C CXX)
+if(NOT TARGET Ayaori::SDK)
+  find_package(AyaoriSDK 2.2 REQUIRED CONFIG)
+endif()
+add_executable(state_editor_contract Panel.c Exercise.cpp ../Reed.c)
+target_compile_features(state_editor_contract PRIVATE c_std_11 cxx_std_20)
+target_link_libraries(state_editor_contract PRIVATE Ayaori::SDK)
+if(NOT MSVC)
+  target_link_libraries(state_editor_contract PRIVATE m)
+endif()

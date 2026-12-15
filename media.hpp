@@ -11,6 +11,10 @@ public:
     const std::string& key() const noexcept {return hex;}
     std::span<const uint8_t> bytes() const noexcept {return data;}
     const AyMediaV2& view() const noexcept {return ref;}
+    // Read a user-selected local bank without writing a sidecar. The
+    // host can validate the module against these bytes before committing.
+    static std::shared_ptr<const Bank> read(const fs::path&,size_t limit=AY_MAX_MEDIA_V2);
+    static std::shared_ptr<const Bank> copy(std::span<const uint8_t> source);
     Bank(const Bank&)=delete;
     Bank& operator=(const Bank&)=delete;
 private:
@@ -32,6 +36,7 @@ public:
     MediaStore& operator=(const MediaStore&)=delete;
     std::future<BankPtr> import_file(fs::path selected);
     std::future<BankPtr> open(std::string key);
+    std::future<BankPtr> persist(BankPtr);
 private:
     struct Worker;
     std::unique_ptr<Worker> worker;
